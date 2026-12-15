@@ -34,7 +34,7 @@ Dropped tasks go to the done pile marked "Dropped" and can be restored. You can 
 - Drag a note to another quadrant to move it. If that quadrant sorts by date, the note lands in its date position (the placeholder shows where); if it is in manual order, it lands where you drop it. Drop a note on a workspace tab to move it there.
 - All notes have the same size. A quadrant with more notes than fit scrolls, with a fade and a "+N more" chip at the bottom.
 - Click a note for details: title, notes, due date, quadrant, workspace, done. The due date opens a picker with quick options (Today, Tomorrow, Next Monday, In a week, No date) and a calendar; arrow keys move through the days.
-- Hover a note (or focus it with the keyboard) and tick the circle to complete it. It flies into the **Done** pile.
+- Hover a note (or focus it with the keyboard) and tick the circle to complete it. It flies into the **Done** pile with a burst of confetti and a cheer (there are dozens, plus special ones for overdue tasks, an emptied quadrant, a clear board and your 3rd, 5th, 10th… task of the day). With "reduce motion" turned on in your system, the confetti is skipped and only the cheer appears.
 - Date badges: overdue is a soft red pill, today a tinted pill, tomorrow and the week after it show the weekday ("Thu 19 Nov"), later dates show just the date.
 - Deleting, completing, moving and clearing all offer **Undo** for a few seconds.
 

@@ -417,8 +417,9 @@
   let toastTimer = null;
   let toastHasUndo = false;
 
-  function toast(msg, { undoable = false } = {}) {
+  function toast(msg, { undoable = false, cheer = false } = {}) {
     clearTimeout(toastTimer);
+    toastEl.classList.toggle('cheer', cheer);
     if (!undoable) undoSnap = null;
     toastHasUndo = undoable;
     $('#toast-msg').textContent = msg;
@@ -740,17 +741,104 @@
   function completeTask(id, { quiet = false, dropped = false } = {}) {
     const found = findTask(id);
     if (!found || found.done) return;
+    const { ws, task } = found;
+    const note = found.ws.id === state.activeId ? noteById(id) : null;
+    const from = note && note.getBoundingClientRect();
     if (!quiet) {
-      flyToDone(found.ws.id === state.activeId ? noteById(id) : null);
+      flyToDone(note);
       snapshot();
     }
-    const { ws, task } = found;
+    const wasOverdue = !!task.due && task.due < todayStr();
     ws.tasks.splice(ws.tasks.indexOf(task), 1);
     task.completedAt = Date.now();
     if (dropped) task.dropped = true; else logAdd(task, ws.id); // dropping is a decision, not a completion
     ws.done.push(task);
     commit();
-    if (quiet) bumpDone(); else toast('Nice one! Task done 🎉', { undoable: true });
+    if (quiet) { bumpDone(); return; }
+    const msg = cheerFor(task, ws, wasOverdue);
+    if (from) confetti(from.left + from.width / 2, from.top + from.height / 2, { count: msg.big ? 70 : 28, power: msg.big ? 1.5 : 1 });
+    toast(msg.text, { undoable: true, cheer: true });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Celebrations: a burst of confetti and a cheer that rarely repeats.
+   * ------------------------------------------------------------------ */
+  const CHEERS = [
+    'Nice one! Task done 🎉', 'Boom. Crossed off 💥', 'Another one bites the dust 🎸', 'Look at you go 🚀',
+    'Task? Destroyed 🦖', 'Your list just got lighter 🪶', 'That task never stood a chance 🥊', 'Done and dusted ✨',
+    'Checked off with style 😎', 'Future you says thanks 🙏', 'One small tick for you, one giant leap for your list 🌕',
+    'Mic drop 🎤', 'Chef’s kiss 🤌', 'The list fears you now 👻', 'Gone like a sock in the dryer 🧦', 'Smooth like butter 🧈',
+    'Nailed it 🔨', 'On fire (the good kind) 🔥', 'Somewhere, a confetti cannon just went off 🎊', 'Achievement unlocked 🎮',
+    'Victory dance optional, but recommended 💃', 'That’s what momentum looks like 🏄', 'Tick! The most satisfying sound 🔔',
+    'Plot twist: it’s done 🎬', 'Gold star for you ⭐', 'Easy peasy, lemon squeezy 🍋', 'And the crowd goes wild 📣',
+    '+10 XP 🕹️', 'Somebody’s been busy 🐝', 'Ka-ching! 💰', 'New high score 👾', 'Poof! Gone 🪄', 'Sorted. Next! 🗂️',
+    'Hasta la vista, task 🤖', 'You make it look easy 🦄', 'Done beats perfect ✅', 'Your inner sloth is shocked 🦥',
+    'The to-do list wants a rematch 🏓', 'Smashed it like a piñata 🪅', 'Productivity: unlocked 🔓', 'Crossed off. Smugness allowed 😌',
+    'That’s one less thing 🎈', 'Look, Ma, no backlog! 🛹', 'Another win for the good guys 🦸', 'Swish. Nothing but net 🏀',
+  ];
+  const recentCheers = [];
+  function pick(list) {
+    const fresh = list.filter((m) => !recentCheers.includes(m));
+    const msg = (fresh.length ? fresh : list)[Math.floor(Math.random() * (fresh.length || list.length))];
+    recentCheers.push(msg);
+    if (recentCheers.length > 12) recentCheers.shift();
+    return msg;
+  }
+  /** The cheer for a completion. big = a moment worth a bigger burst (a cleared quadrant or board). */
+  function cheerFor(task, ws, wasOverdue) {
+    const name = qName(ws, task.quadrant);
+    const hr = new Date().getHours();
+    const today = dateStr(new Date());
+    const doneToday = log.filter((e) => dayKey(e.completedAt) === today).length;
+    if (!ws.tasks.length) {
+      return { big: true, text: pick(['Board clear! Go touch some grass 🌿', 'Zero tasks. Is this what peace feels like? 🧘', 'Everything’s done. Suspicious, but impressive 🕵️', 'Clean board! Frame it 🖼️']) };
+    }
+    if (!ws.tasks.some((t) => t.quadrant === task.quadrant)) {
+      return { big: true, text: pick([`${name} is empty. Treat yourself ☕`, `${name}: cleared! 🧹`, `Not a single thing left in ${name} 🏝️`, `${name} has left the chat 👋`]) };
+    }
+    if ([3, 5, 10, 15, 20].includes(doneToday)) {
+      const milestone = { 3: 'Hat trick! Three done today 🎩', 5: 'High five! Five done today ✋', 10: 'Ten today. Are you okay? Asking for a friend 🔥', 15: 'Fifteen today. Unstoppable 🚂', 20: 'Twenty today. The list is filing a complaint 📝' }[doneToday];
+      return { big: doneToday >= 10, text: milestone };
+    }
+    if (wasOverdue) return { text: pick(['Better late than never. Way better, actually ⏰', 'Overdue? Not any more 😎', 'That one had been waiting. It’s free now 🕊️', 'Late, but legendary 🐢']) };
+    if (Math.random() < 0.3) {
+      if (hr >= 22 || hr < 5) return { text: pick(['Done at this hour? Legend. Now sleep 😴', 'Night owl mode: on 🦉']) };
+      if (hr < 8) return { text: pick(['Done before breakfast. Show-off 🥐', 'Early bird gets the tick 🐦']) };
+      if (new Date().getDay() === 5 && hr >= 13) return { text: pick(['Friday win! The weekend thanks you 🍕', 'Friday energy 🕺']) };
+      if (task.quadrant === 'do') return { text: pick(['Fire put out 🚒', 'The urgent stuff stood no chance ⚡']) };
+    }
+    return { text: pick(CHEERS) };
+  }
+
+  /** Confetti from a point. Transform and opacity only; skipped when the system asks for less motion. */
+  function confetti(x, y, { count = 28, power = 1 } = {}) {
+    if (reducedMotion()) return;
+    const cs = getComputedStyle(document.documentElement);
+    const colors = ['--do-note', '--plan-accent', '--offload-note', '--do-accent', '--plan-note', '--accent', '--offload-accent', '--check', '--review-note'].map((v) => cs.getPropertyValue(v).trim());
+    const layer = h('div', { class: 'confetti', 'aria-hidden': 'true' });
+    ($('dialog[open]') || document.body).append(layer); // inside an open dialog, or it would sit under the top layer
+    let longest = 0;
+    for (let i = 0; i < count; i++) {
+      const shape = ['bit', 'dot', 'strip'][i % 3];
+      const piece = h('i', { class: `cf ${shape}` });
+      piece.style.left = `${x}px`;
+      piece.style.top = `${y}px`;
+      piece.style.background = colors[i % colors.length];
+      layer.append(piece);
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.25; // mostly upwards
+      const speed = (70 + Math.random() * 120) * power;
+      const dx = Math.cos(angle) * speed;
+      const dy = Math.sin(angle) * speed;
+      const spin = (Math.random() < 0.5 ? -1 : 1) * (240 + Math.random() * 480);
+      const duration = 750 + Math.random() * 450;
+      longest = Math.max(longest, duration);
+      piece.animate([
+        { transform: 'translate(-50%, -50%) rotate(0deg) scale(0.6)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${spin * 0.5}deg) scale(1)`, opacity: 1, offset: 0.4 },
+        { transform: `translate(calc(-50% + ${dx * 1.3}px), calc(-50% + ${dy + 90 + Math.random() * 60}px)) rotate(${spin}deg) scale(0.9)`, opacity: 0 },
+      ], { duration, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)', fill: 'forwards' });
+    }
+    setTimeout(() => layer.remove(), longest + 50);
   }
 
   function restoreTask(id, { quiet = false } = {}) {
@@ -828,7 +916,12 @@
       { transform: `translate(${dx * 0.08}px, ${dy * 0.08 - 6}px) scale(1.08)`, opacity: 1, offset: 0.25 },
       { transform: `translate(${dx}px, ${dy}px) scale(0.08)`, opacity: 0.3 },
     ], { duration: T.slow, easing: 'cubic-bezier(0.5, 0, 0.6, 1)' });
-    const finish = () => { ghost.remove(); bumpDone(); };
+    const finish = () => {
+      ghost.remove();
+      bumpDone();
+      const r = doneCount.getBoundingClientRect();
+      confetti(r.left + r.width / 2, r.top + r.height / 2, { count: 10, power: 0.45 });
+    };
     anim.onfinish = finish;
     anim.oncancel = finish;
   }
@@ -1385,8 +1478,13 @@
   $('#batch-list').addEventListener('change', (e) => {
     const { id } = e.target.dataset;
     if (!id) return;
+    const box = e.target.nextElementSibling.getBoundingClientRect();
     if (e.target.checked) completeTask(id, { quiet: true }); else restoreTask(id, { quiet: true });
     renderBatch();
+    if (e.target.checked) {
+      const allDone = !$('input:not(:checked)', batch);
+      confetti(box.left + box.width / 2, box.top + box.height / 2, { count: allDone ? 60 : 16, power: allDone ? 1.4 : 0.7 });
+    }
     // keep the keyboard flow going: land on the next open task
     const next = $('input:not(:checked)', batch) || $('.btn.primary', batch);
     next.focus();
