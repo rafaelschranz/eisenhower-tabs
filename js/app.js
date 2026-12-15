@@ -1925,8 +1925,8 @@
     setMenu(false);
     ins.day = null;
     ins.shown = 150;
+    if (!insights.open) insights.showModal(); // open first, so the charts can measure their width
     renderInsights();
-    if (!insights.open) insights.showModal();
     insights.scrollTop = 0;
     $('#ins-back').focus();
   }
@@ -1950,6 +1950,7 @@
     const body = $('#ins-body');
     hideTip();
     body.replaceChildren(...(ins.tab === 'history' ? historyView(inRange) : overviewView(entries, inRange, from, to)));
+    drawCharts();
   }
 
   $('#ins-ws').addEventListener('click', (e) => {
@@ -1995,15 +1996,20 @@
       if (e.completedAt >= e.createdAt) { spanSum += e.completedAt - e.createdAt; spanN++; }
     }
     const total = inRange.length;
-    const bestDay = byWeekday.indexOf(Math.max(...byWeekday));
-    const bestHour = byHour.indexOf(Math.max(...byHour));
+    const tops = (arr) => { const m = Math.max(...arr); return arr.flatMap((v, i) => (v === m && m > 0 ? [i] : [])); };
+    const bestDays = tops(byWeekday);
+    const bestHours = tops(byHour);
+    const hourSpan = (i) => `${pad2(i)}:00–${pad2((i + 1) % 24)}:00`;
+    const listOf = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
     const card = (label, value, sub) => h('div', { class: 'ins-card stat' },
       h('span', { class: 'stat-label', text: label }), h('span', { class: 'stat-value', text: value }), h('span', { class: 'stat-sub', text: sub }));
     const cards = h('div', { class: 'ins-stats' },
       card('This week', String(thisWeek), lastWeek ? `Last week: ${lastWeek}${thisWeek > lastWeek ? ` · ${thisWeek - lastWeek} more so far` : ''}` : 'completed since Monday'),
       card('Current streak', plural(streak, 'day'), streak ? (doneToday ? 'in a row, including today' : 'in a row, up to yesterday') : 'Your next completion starts one'),
-      card('Most productive day', total ? WEEKDAY_NAME(bestDay) : '–', total ? `${plural(byWeekday[bestDay], 'task')} in ${rangeText}` : `Nothing in ${rangeText} yet`),
+      card(bestDays.length > 1 ? 'Most productive days' : 'Most productive day',
+        !total ? '–' : bestDays.length > 1 ? bestDays.map((i) => WEEKDAYS[i].slice(0, 3)).join(' & ') : WEEKDAYS[bestDays[0]],
+        total ? `${plural(byWeekday[bestDays[0]], 'task')}${bestDays.length > 1 ? ' each' : ''} in ${rangeText}` : `Nothing in ${rangeText} yet`),
       card('From added to done', spanN ? fmtSpan(spanSum / spanN) : '–', spanN ? `on average, ${rangeText}` : `Nothing in ${rangeText} yet`));
 
     const panel = (title, sub, ...kids) => h('section', { class: 'ins-card' },
@@ -2023,16 +2029,18 @@
     const share = byQuadrant[top] / total;
     return [cards, heat,
       panel('By weekday', null, barChart(byWeekday, WEEKDAYS.map((d) => d.slice(0, 3)), {
-        width: 380, tip: (i) => `${WEEKDAYS[i]}: ${plural(byWeekday[i], 'task')}`, label: 'Completions by weekday',
+        tip: (i) => `${WEEKDAYS[i]}: ${plural(byWeekday[i], 'task')}`, label: 'Completions by weekday',
       })),
-      panel('By hour of day', `You finish most tasks between ${pad2(bestHour)}:00 and ${pad2((bestHour + 1) % 24)}:00.`, barChart(byHour, byHour.map((_, i) => (i % 3 === 0 ? `${pad2(i)}` : '')), {
-        width: 620, tip: (i) => `${pad2(i)}:00–${pad2((i + 1) % 24)}:00: ${plural(byHour[i], 'task')}`, label: 'Completions by hour of day',
+      panel('By hour of day', bestHours.length > 1
+        ? `Your busiest hours are ${listOf(bestHours.map(hourSpan))}.`
+        : `You finish most tasks between ${pad2(bestHours[0])}:00 and ${pad2((bestHours[0] + 1) % 24)}:00.`,
+      barChart(byHour, byHour.map((_, i) => (i % 3 === 0 ? `${pad2(i)}` : '')), {
+        tip: (i) => `${hourSpan(i)}: ${plural(byHour[i], 'task')}`, label: 'Completions by hour of day',
       })),
       Object.assign(panel('By quadrant',
         share > 0.5 ? `Most of your completed work came from ${nameOf(top)}.` : `The largest share of your completed work came from ${nameOf(top)}.`,
         quadrantShare(byQuadrant, total, nameOf)), { className: 'ins-card wide' })];
   }
-  const WEEKDAY_NAME = (i) => WEEKDAYS[i];
   const pad2 = (n) => String(n).padStart(2, '0');
 
   /** GitHub-style calendar: one column per week (Monday on top), one cell per day. */
@@ -2143,32 +2151,47 @@
       sorted.length > ins.shown && h('button', { type: 'button', id: 'ins-more', class: 'btn', text: `Show ${Math.min(150, sorted.length - ins.shown)} more` }))];
   }
 
-  /** Vertical bars from a shared baseline. The tallest bar is emphasised and carries its value. */
-  function barChart(values, labels, { width, tip, label }) {
-    const height = 170;
-    const padTop = 22;
-    const padBottom = 22;
-    const plotH = height - padTop - padBottom;
-    const band = width / values.length;
-    const barW = Math.min(30, band - 2 - Math.max(0, band * 0.22)); // at least a 2px gap between neighbours
-    const max = Math.max(...values, 1);
-    const peak = values.indexOf(Math.max(...values));
-    const out = svg('svg', { class: 'bars', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `${label}. ${values.map((v, i) => tip(i)).filter((_, i) => values[i]).join('; ')}` });
-    out.append(svg('line', { class: 'viz-axis', x1: 0, x2: width, y1: padTop + plotH + 0.5, y2: padTop + plotH + 0.5 }));
-    values.forEach((v, i) => {
-      const x = i * band + (band - barW) / 2;
-      const hgt = v ? Math.max(3, (v / max) * plotH) : 0;
-      const y = padTop + plotH - hgt;
-      const r = Math.min(4, hgt, barW / 2);
-      const g = svg('g', { class: `bar-g${i === peak && v ? ' peak' : ''}`, 'data-tip': tip(i) },
-        svg('rect', { class: 'bar-hit', x: i * band, y: 0, width: band, height }),
-        v ? svg('path', { class: 'bar', d: `M${x},${y + hgt}V${y + r}a${r},${r} 0 0 1 ${r},-${r}h${barW - 2 * r}a${r},${r} 0 0 1 ${r},${r}V${y + hgt}z` }) : null,
-        i === peak && v ? svg('text', { class: 'viz-value', x: x + barW / 2, y: y - 6, 'text-anchor': 'middle', text: String(v) }) : null,
-        labels[i] ? svg('text', { class: 'viz-label', x: i * band + band / 2, y: height - 6, 'text-anchor': 'middle', text: labels[i] }) : null);
-      out.append(g);
-    });
-    return out;
+  /** Vertical bars from a shared baseline. The tallest bars (all of them, when tied) are emphasised and carry their value.
+      The chart is drawn at its real pixel width, so labels keep their CSS size at any window width; drawCharts() redraws it. */
+  function barChart(values, labels, { tip, label }) {
+    const holder = h('div', { class: 'bars-wrap', role: 'img', 'aria-label': `${label}. ${values.map((v, i) => (v ? tip(i) : null)).filter(Boolean).join('; ')}` });
+    holder.draw = (width) => {
+      const height = 170;
+      const padTop = 22;
+      const padBottom = 22;
+      const plotH = height - padTop - padBottom;
+      const band = width / values.length;
+      const barW = Math.max(2, Math.min(30, band - 2 - Math.max(0, band * 0.22))); // at least a 2px gap between neighbours
+      const max = Math.max(...values, 1);
+      const top = Math.max(...values);
+      const base = padTop + plotH;
+      const out = svg('svg', { class: 'bars', width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true' });
+      out.append(svg('line', { class: 'viz-axis', x1: 0, x2: width, y1: base + 0.5, y2: base + 0.5 }));
+      values.forEach((v, i) => {
+        const x = i * band + (band - barW) / 2;
+        const hgt = v ? Math.max(3, (v / max) * plotH) : 0;
+        const y = base - hgt;
+        const r = Math.min(4, hgt, barW / 2);
+        const peak = v > 0 && v === top;
+        out.append(svg('g', { class: `bar-g${peak ? ' peak' : ''}`, 'data-tip': tip(i) },
+          svg('rect', { class: 'bar-hit', x: i * band, y: 0, width: band, height }),
+          // where the tooltip points: the top of the bar, or the baseline when there is none
+          svg('rect', { class: 'bar-anchor', x, y: v ? y : base, width: barW, height: v ? hgt : 1 }),
+          v ? svg('path', { class: 'bar', d: `M${x},${base}V${y + r}a${r},${r} 0 0 1 ${r},-${r}h${barW - 2 * r}a${r},${r} 0 0 1 ${r},${r}V${base}z` }) : null,
+          peak ? svg('text', { class: 'viz-value', x: x + barW / 2, y: y - 6, 'text-anchor': 'middle', text: String(v) }) : null,
+          labels[i] ? svg('text', { class: 'viz-label', x: i * band + band / 2, y: height - 6, 'text-anchor': 'middle', text: labels[i] }) : null));
+      });
+      holder.replaceChildren(out);
+    };
+    return holder;
   }
+  function drawCharts() {
+    for (const el of $$('.bars-wrap', insights)) {
+      const width = Math.floor(el.clientWidth);
+      if (width > 0 && width !== el.drawnAt) { el.drawnAt = width; el.draw(width); }
+    }
+  }
+  new ResizeObserver(() => { if (insights.open) { hideTip(); drawCharts(); } }).observe($('#ins-body'));
 
   /** One stacked bar plus a legend that carries names and numbers, so colour is never the only cue. */
   function quadrantShare(counts, total, nameOf) {
@@ -2189,9 +2212,12 @@
 
   /* One shared tooltip for every mark that has data-tip. */
   function showTip(target) {
-    vizTip.textContent = target.getAttribute('data-tip');
+    const text = target.getAttribute('data-tip');
+    if (!text) { hideTip(); return; }
+    vizTip.textContent = text;
     vizTip.hidden = false;
-    const r = target.getBoundingClientRect();
+    const anchor = target.classList.contains('bar-g') ? $('.bar-anchor', target) : target;
+    const r = anchor.getBoundingClientRect();
     const w = vizTip.offsetWidth;
     const top = r.top - vizTip.offsetHeight - 8;
     vizTip.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8))}px`;
@@ -2200,7 +2226,7 @@
   function hideTip() { vizTip.hidden = true; }
   insights.addEventListener('pointerover', (e) => {
     const t = e.target instanceof Element && e.target.closest('[data-tip]');
-    if (t) showTip(t.classList.contains('bar-g') ? ($('.bar', t) || t) : t); else hideTip();
+    if (t) showTip(t); else hideTip();
   });
   insights.addEventListener('pointerleave', hideTip);
   insights.addEventListener('focusin', (e) => { if (e.target instanceof Element && e.target.matches('[data-tip]')) showTip(e.target); });
