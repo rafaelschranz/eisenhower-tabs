@@ -930,7 +930,9 @@ dialog.insights[open] { animation: fade var(--t-move) var(--ease); }
 .day-panel { flex: 1 1 300px; min-width: 0; max-height: 300px; overflow-y: auto; padding: 2px 4px 2px 0; scrollbar-width: thin; }
 .day-panel .ins-sub { margin: 0; }
 
-.bars { display: block; width: 100%; height: auto; max-height: 230px; }
+.bars-wrap { min-height: 170px; }
+.bars { display: block; width: auto; height: auto; overflow: visible; } /* sized by its width and height attributes, not the 16px icon rule */
+.bar-anchor { fill: none; pointer-events: none; }
 .bar { fill: color-mix(in srgb, var(--accent) 46%, var(--surface)); }
 .bar-g.peak .bar { fill: var(--accent); }
 .bar-hit { fill: transparent; }
